@@ -1,0 +1,9 @@
+{
+  "name": "threadlens",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "engines": {"node": ">=22.9.0"},
+  "scripts": {"start": "node --env-file-if-exists=.env server.mjs", "test": "node --test"}
+}
+
