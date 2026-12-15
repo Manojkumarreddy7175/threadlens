@@ -642,3 +642,30 @@ textarea::placeholder {
     padding-left: 0;
   }
 }
+
+.market {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  color: var(--gray);
+}
+.market select {
+  font: inherit;
+  font-weight: 600;
+  color: var(--ink);
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  padding: 9px 10px;
+  max-width: 165px;
+}
+.actions {
+  flex-wrap: wrap;
+}
+@media (max-width: 680px) {
+  .market select {
+    flex: 1;
+    max-width: none;
+  }
+}

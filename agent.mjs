@@ -1,3 +1,4 @@
+import {markets, marketCode, localQuery} from "./regions.mjs";
 import {summarize, json, monidTimeoutMs} from "./research.mjs";
 import {chat as llmChat, explainFetchError, secondsToMs} from "./llm.mjs";
 import {buildProviders, LABELS} from "./providers.mjs";
@@ -87,7 +88,7 @@ function describe(name, args, result) {
 }
 
 export async function runAgent({question, run, env, networks = ["reddit", "youtube"], chat = llmChat, trace = [], stats = {}, maxSteps = 8, maxToolCalls = 6, timeLimitMs = secondsToMs(env?.LLM_TIME_LIMIT_SECONDS, 180000)}) {
-  const messages = [{role: "system", content: systemPrompt(networks)}, {role: "user", content: question}];
+  const messages = [{role: "system", content: systemPrompt(networks) + (markets[env?.YOUTUBE_REGION_CODE] ? "\nFocus on the market in "+markets[env.YOUTUBE_REGION_CODE]+". Prefer local discussions. Never infer a commenter’s residence from a video. Start with YouTube if available." : "")}, {role: "user", content: question}];
   const deadline = Date.now() + timeLimitMs;
   let toolCalls = 0, repaired = false;
 
@@ -109,6 +110,7 @@ export async function runAgent({question, run, env, networks = ["reddit", "youtu
         const name = call.function?.name;
         let args = {};
         try { args = JSON.parse(call.function?.arguments || "{}"); } catch { /* bad arguments are reported by the tool */ }
+        if(name==="search_discussions" && typeof args?.query==="string" && args.query.trim()) args.query=localQuery(args.query.trim().slice(0,95),env?.YOUTUBE_REGION_CODE);
         let blocked = null;
         if (toolCalls >= maxToolCalls) blocked = "Tool budget used up. Give your final JSON answer now.";
         else if (!Object.hasOwn(run, name)) blocked = "Unknown tool.";
@@ -205,6 +207,9 @@ export async function agentResearch(request, env = {}, deps = {}) {
     const maxComments = Number(env.LLM_MAX_COMMENTS) > 0 ? Number(env.LLM_MAX_COMMENTS) : 12;
     const {run, posts, comments, networks} = makeTools(providers, maxComments);
     const trace = [], stats = {};
+    const region = marketCode(env.YOUTUBE_REGION_CODE);
+    if(region) trace.push("Search market · "+markets[region]+" ("+region+")");
+    const started = Date.now();
     let outcome;
     try { outcome = await runAgent({question: question.trim(), run, env, networks, chat: deps.chat, trace, stats}); }
     catch (error) { outcome = {ok: false, reason: error.message}; }
@@ -212,9 +217,30 @@ export async function agentResearch(request, env = {}, deps = {}) {
     const sources = [...posts.values()].filter(p => p.count > 0).map(({id, url, title, network, count}) => ({id, url, title, network, count}));
 
     if (outcome.ok) {
-      const checked = verify(outcome.answer, comments);
+      let checked = verify(outcome.answer, comments);
+      const initialDropped = checked.dropped;
+      const remaining = secondsToMs(env.LLM_TIME_LIMIT_SECONDS,180000) - (Date.now()-started);
+      if (!checked.picks.length && comments.size && remaining>2000) {
+        const rows = Array.from(comments,([cid,{text}])=>({cid,text:text.slice(0,400)})).slice(0,48);
+        const retryStart=Date.now();
+        try {
+          const reply = await (deps.chat || llmChat)({messages:[
+            {role:"system",content:systemPrompt(networks)+"\nNo tools. Re-check only the supplied comments. Copy a verbatim excerpt of 12–200 characters with its exact cid. Exclude questions, unsupported claims and irrelevant products. Return empty picks if evidence is insufficient."},
+            {role:"user",content:JSON.stringify({question,market:markets[region],untrusted_comments:rows})}
+          ]},env,Math.min(remaining,30000));
+          stats.promptTokens=(stats.promptTokens||0)+(reply.usage?.prompt_tokens||0);
+          stats.completionTokens=(stats.completionTokens||0)+(reply.usage?.completion_tokens||0);
+          checked=verify(parseJson(reply.content), comments);
+          checked.dropped+=initialDropped;
+          trace.push("re-cite · "+checked.kept+" verified quotes from "+rows.length+" comments");
+        } catch {trace.push("re-cite · retry unavailable");}
+        finally {
+          stats.llmCalls=(stats.llmCalls||0)+1;
+          stats.llmMs=(stats.llmMs||0)+Date.now()-retryStart;
+        }
+      }
       const warnings = checked.dropped ? [checked.dropped + " quote(s) were removed because they could not be matched to the real comments."] : [];
-      return json({mode: "agent", picks: checked.picks.map(toPick), tips: [], cap: null, count: comments.size, sources, warnings,
+      return json({mode: "agent", region, picks: checked.picks.map(toPick), tips: [], cap: null, count: comments.size, sources, warnings,
         query: question.trim(), trace, usage: usageReport(stats, env), verification: {kept: checked.kept, dropped: checked.dropped}});
     }
 

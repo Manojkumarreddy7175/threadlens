@@ -1,5 +1,7 @@
 "use client";
 
+import { markets, marketCode } from "../regions.mjs";
+const identity = (item) => JSON.stringify([item.title, item.data.region]);
 import { useEffect, useState, useRef } from "react";
 import { drawLens } from "./art";
 import { examples } from "./examples.mjs";
@@ -64,6 +66,7 @@ export default function Home() {
     input = useRef(null),
     library = useRef(null),
     imports = useRef(null);
+  const [region, setRegion] = useState("IN");
   const [question, setQuestion] = useState("");
   const [result, setResult] = useState(null);
   const [status, setStatus] = useState("");
@@ -72,6 +75,9 @@ export default function Home() {
   const [error, setError] = useState("");
   useEffect(() => {
     drawLens(art.current);
+    try {
+      setRegion(marketCode(localStorage.getItem("threadlens.region")) || "IN");
+    } catch {}
     const sync = () => setSaved(readLibrary());
     sync();
     window.addEventListener("storage", sync);
@@ -94,7 +100,9 @@ export default function Home() {
     }
   }
   function save() {
-    const others = readLibrary().filter((item) => item.title !== result.title);
+    const others = readLibrary().filter(
+      (item) => identity(item) !== identity(result),
+    );
     if (write([{ ...result, savedAt: Date.now() }, ...others]))
       setStatus("Saved to this browser.");
   }
@@ -109,8 +117,8 @@ export default function Home() {
       "Reading public discussions and checking quotes. This may take a few minutes…",
     );
     try {
-      const data = await post("/research", { question: title });
-      setResult({ title, data });
+      const data = await post("/research", { question: title, region });
+      setResult({ title, data: { ...data, region } });
       setStatus("Research complete.");
     } catch (e) {
       setStatus(e.message);
@@ -162,11 +170,34 @@ export default function Home() {
               required
               minLength={5}
               maxLength={400}
-              placeholder="Which phone under ₹50,000 takes the best photos?"
+              placeholder={
+                region === "IN"
+                  ? "Which phone under ₹50,000 takes the best photos?"
+                  : "Which phone takes the best photos for my budget?"
+              }
               value={question}
               onChange={(e) => setQuestion(e.target.value)}
             />
             <div className="actions">
+              <label className="market">
+                Region
+                <select
+                  value={region}
+                  disabled={busy}
+                  onChange={(e) => {
+                    setRegion(e.target.value);
+                    try {
+                      localStorage.setItem("threadlens.region", e.target.value);
+                    } catch {}
+                  }}
+                >
+                  {Object.entries(markets).map(([code, name]) => (
+                    <option key={code} value={code}>
+                      {name}
+                    </option>
+                  ))}
+                </select>
+              </label>
               <div className="sources">
                 <span className="yt" aria-hidden="true" />
                 YouTube
@@ -187,11 +218,15 @@ export default function Home() {
               <button
                 key={label}
                 onClick={() => {
-                  setQuestion(prompt);
+                  setQuestion(
+                    region === "IN"
+                      ? prompt
+                      : prompt.replace(" under ₹50,000", ""),
+                  );
                   input.current.focus();
                 }}
               >
-                {label}
+                {region === "IN" ? label : label.replace(" under ₹50,000", "")}
               </button>
             ))}
           </div>
@@ -201,10 +236,10 @@ export default function Home() {
           {error && <p role="alert">{error}</p>}
           {result && (
             <Report
-              key={result.title}
+              key={identity(result)}
               item={result}
               save={save}
-              saved={saved.some((s) => s.title === result.title)}
+              saved={saved.some((s) => identity(s) === identity(result))}
             />
           )}
         </section>
@@ -232,12 +267,13 @@ export default function Home() {
           <p>Choose “Save report” after a search to keep your findings here.</p>
         )}
         {saved.map((item) => (
-          <div className="savedRow" key={item.title}>
+          <div className="savedRow" key={identity(item)}>
             <button
               disabled={busy}
               onClick={() => {
                 library.current.close();
                 setQuestion(item.title);
+                if (marketCode(item.data.region)) setRegion(item.data.region);
                 setResult({ ...item });
                 setStatus(
                   "Viewing a saved report from " +
@@ -248,6 +284,7 @@ export default function Home() {
             >
               {item.title}
               <span>
+                {markets[item.data.region] && markets[item.data.region] + " · "}
                 {new Date(item.savedAt).toLocaleDateString()} ·{" "}
                 {item.data.count} comments
               </span>
@@ -255,7 +292,9 @@ export default function Home() {
             <button
               aria-label={"Remove " + item.title}
               onClick={() =>
-                write(readLibrary().filter((s) => s.title !== item.title))
+                write(
+                  readLibrary().filter((s) => identity(s) !== identity(item)),
+                )
               }
             >
               Remove

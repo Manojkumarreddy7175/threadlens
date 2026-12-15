@@ -100,3 +100,9 @@ Choose System, Light or Dark in the header. System follows device appearance. Th
 ## Hosting at threadlens.live
 
 Connect this repository to a Node.js host with long-running HTTP support. Use `npm ci && npm test && npm run build` for the build and `npm start` to serve the app. Configure server secrets using the hosting dashboard. Check /healthz and test a real question on the staging URL before adding the domain and applying the DNS records from the host. Static export cannot run the research endpoints.
+
+## Regional searches
+
+Select a search market in the question form. India is the initial browser selection and the browser remembers later choices. Set YOUTUBE_REGION_CODE=IN in .env for the server default and CLI tools. Threadlens adds the country to discussion queries and uses regionCode for official YouTube searches. The region describes the target market and cannot establish where an individual commenter lives. Cached results and browser saves are separated by market.
+
+When the model produces no verified picks despite reading comments, the agent can use one additional model call within its time budget. Agent steps shows the re-cite result and the report warns about quotes that failed to match their cited comments.

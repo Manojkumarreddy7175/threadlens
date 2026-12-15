@@ -3,6 +3,7 @@ import { research } from "./research.mjs";
 import { comments } from "./api.mjs";
 import { agentResearch } from "./agent.mjs";
 import { llmConfigured } from "./llm.mjs";
+import { marketCode, regionKey } from "./regions.mjs";
 import { pickEnv } from "./config.mjs";
 import { readCached, saveCached, isCacheable } from "./cache.mjs";
 
@@ -42,8 +43,13 @@ export function createHandler(env, dirs = {}) {
       path === "/research" &&
       typeof parsed?.question === "string" &&
       parsed.question;
+    const requested = parsed?.region ?? env.YOUTUBE_REGION_CODE;
+    const region = marketCode(requested);
+    if (question && requested && !region)
+      return fail(400, "Choose a supported region.");
+    const cacheQuestion = regionKey(question, region);
     if (question) {
-      const hit = await readCached(question, dirs);
+      const hit = await readCached(cacheQuestion, dirs);
       if (hit)
         return Response.json(hit, { headers: { "Cache-Control": "no-store" } });
     }
@@ -64,12 +70,15 @@ export function createHandler(env, dirs = {}) {
         body: JSON.stringify(parsed),
         headers: { "Content-Type": "application/json" },
       });
-      const response = await run(clean, pickEnv(env));
+      const response = await run(clean, {
+        ...pickEnv(env),
+        YOUTUBE_REGION_CODE: region,
+      });
       if (dirs.cacheDir && question && response.ok) {
         try {
           const data = await response.clone().json();
           if (isCacheable(data))
-            await saveCached(dirs.cacheDir, question, data);
+            await saveCached(dirs.cacheDir, cacheQuestion, data);
         } catch {
           /* Read-only deployments can still return the report. */
         }

@@ -1,3 +1,4 @@
+import { markets } from "../regions.mjs";
 function Source({ item }) {
   if (!/^https?:\/\//i.test(item.url)) return item.title || item.network;
   return (
@@ -33,6 +34,12 @@ export default function Report({ item, save, saved }) {
         </button>
       </div>
       <h2>{title}</h2>
+      {data.region && (
+        <p className="flag">
+          Search market · {markets[data.region]} · Commenter locations are
+          unverified.
+        </p>
+      )}
       <p className="flag">
         {data.count} distinct comments across{" "}
         {sources.filter((s) => s.count).length} discussions · {data.query}

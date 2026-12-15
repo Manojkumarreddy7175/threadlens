@@ -29,7 +29,7 @@ async function getJson(url, options = {}, who = "data source") {
 }
 
 // ---------------------------------------------------------------- YouTube (official API, free key)
-export function youtubeProvider(apiKey) {
+export function youtubeProvider(apiKey, regionCode) {
   const get = (path, params) => {
     const url = new URL("https://www.googleapis.com/youtube/v3/" + path);
     for (const [key, value] of Object.entries({...params, key: apiKey})) url.searchParams.set(key, value);
@@ -37,7 +37,7 @@ export function youtubeProvider(apiKey) {
   };
   return {
     async search(query) {
-      const data = await get("search", {part: "snippet", type: "video", maxResults: "3", order: "relevance", q: query});
+      const data = await get("search", {part: "snippet", type: "video", maxResults: "3", order: "relevance", ...(regionCode ? {regionCode} : {}), q: query});
       return (data.items || []).filter(item => item.id?.videoId).map(item => ({
         id: item.id.videoId, url: "https://www.youtube.com/watch?v=" + item.id.videoId,
         title: item.snippet?.title || "YouTube video", network: "youtube"
@@ -127,7 +127,7 @@ export function monidProvider(network, token, connect = endpoint) {
 export function buildProviders(env, deps = {}) {
   const monidToken = /^\S{6,512}$/.test(env.MONID_API_KEY || "") ? "Bearer " + env.MONID_API_KEY : null;
   const providers = {};
-  if (env.YOUTUBE_API_KEY) providers.youtube = youtubeProvider(env.YOUTUBE_API_KEY);
+  if (env.YOUTUBE_API_KEY) providers.youtube = youtubeProvider(env.YOUTUBE_API_KEY, env.YOUTUBE_REGION_CODE);
   else if (monidToken) providers.youtube = monidProvider("youtube", monidToken, deps.endpoint);
   if (env.REDDIT_CLIENT_ID && env.REDDIT_CLIENT_SECRET) providers.reddit = redditProvider(env.REDDIT_CLIENT_ID, env.REDDIT_CLIENT_SECRET, env.REDDIT_USER_AGENT || undefined);
   else if (monidToken) providers.reddit = monidProvider("reddit", monidToken, deps.endpoint);

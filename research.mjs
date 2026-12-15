@@ -1,3 +1,4 @@
+import {localQuery} from "./regions.mjs";
 const networks = ["youtube", "reddit"];
 const titles = {youtube:"YouTube", reddit:"Reddit"};
 export const json = (value,status=200) => Response.json(value,{status,headers:{"Cache-Control":"no-store"}});
@@ -68,7 +69,7 @@ export function discussions(network,data){
   }
   return [...posts.values()];
 }
-async function gather(network,query,token){
+async function gather(network,query,token,region){
   const search=await endpoint(network,"search",token);
   const terms=[query];
   if(network==="reddit"){
@@ -84,7 +85,7 @@ async function gather(network,query,token){
   }
   let posts=[];
   for(const term of new Set(terms)){
-    try{posts=discussions(network,await search({query:term}));}
+    try{posts=discussions(network,await search({query:localQuery(term,region)}));}
     catch(error){if(error.status!==404 && !(network==="reddit" && error.name==="TimeoutError" && term!==terms.at(-1)))throw error;}
     if(posts.length)break;
   }
@@ -145,12 +146,12 @@ export async function research(request,env={}){
     const token="Bearer "+(env.MONID_API_KEY || "");
     if(!/^Bearer \S{6,512}$/.test(token))return json({error:"Live research is unavailable until the operator configures Monid."},503);
     let query=searchTerm(question);
-    if(/\b\d+(?:\.\d+)?k\b/i.test(query)&&!/[£€$₹]|\b(?:USD|GBP|EUR|INR)\b/i.test(query))query+=" INR India";
-    const result=await Promise.allSettled(networks.map(n=>gather(n,query,token)));
+    if((!env.YOUTUBE_REGION_CODE||env.YOUTUBE_REGION_CODE==="IN") && /\b\d+(?:\.\d+)?k\b/i.test(query)&&!/[£€$₹]|\b(?:USD|GBP|EUR|INR)\b/i.test(query))query+=" INR India";
+    const result=await Promise.allSettled(networks.map(n=>gather(n,query,token,env.YOUTUBE_REGION_CODE)));
     const sources=[],warnings=[];
     result.forEach((r,i)=>{if(r.status==="fulfilled"){sources.push(...r.value.sources);warnings.push(...r.value.warnings);}else warnings.push(titles[networks[i]]+" — "+r.reason.message);});
     if(!sources.length)return json({error:warnings.join(" "),needsKey:warnings.some(x=>x.includes("key"))},502);
-    return json({...summarize(question,sources),sources:sources.map(({comments,...s})=>({...s,count:comments.length})),warnings,query});
+    return json({...summarize(question,sources),sources:sources.map(({comments,...s})=>({...s,count:comments.length})),warnings,query,region:env.YOUTUBE_REGION_CODE});
   }catch{return json({error:"The research request could not be completed. Please try again."},400);}
 }
 
