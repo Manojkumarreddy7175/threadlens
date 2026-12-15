@@ -1,21 +1,22 @@
 const networks = ["youtube", "reddit"];
 const titles = {youtube:"YouTube", reddit:"Reddit"};
-const json = (value,status=200) => Response.json(value,{status,headers:{"Cache-Control":"no-store"}});
+export const json = (value,status=200) => Response.json(value,{status,headers:{"Cache-Control":"no-store"}});
 const tokens = text => text.toLowerCase().match(/[\p{L}\d]+/gu) || [];
 const money = (s,k) => Number(s.replaceAll(",","")) * (k ? 1000 : 1);
-function objects(value, found=[]) {
+export function objects(value, found=[]) {
   if(value && typeof value==="object"){
     if(!Array.isArray(value)) found.push(value);
     for(const child of Object.values(value)) objects(child,found);
   }
   return found;
 }
-function searchTerm(question){
+export function searchTerm(question){
   return question.replace(/^(?:(?:let.s say\s+)?i (?:want|need)(?: to buy)?\s+|(?:what|which)(?: is| are)? (?:the )?)/i,"")
     .replace(/\b(?:should i (?:buy|get)|would you recommend|please)\b/gi,"").replace(/[?]/g,"").trim() || question;
 }
+export const monidTimeoutMs=()=>{const seconds=Number(process.env.MONID_TIMEOUT_SECONDS);return Number.isFinite(seconds)&&seconds>0?seconds*1000:30000;};
 async function monid(route,data,token){
-  const r=await fetch("https://api.monid.ai/v1/"+route,{method:"POST",headers:{"Content-Type":"application/json",Authorization:token},body:JSON.stringify(data),signal:AbortSignal.timeout(30000)});
+  const r=await fetch("https://api.monid.ai/v1/"+route,{method:"POST",headers:{"Content-Type":"application/json",Authorization:token},body:JSON.stringify(data),signal:AbortSignal.timeout(monidTimeoutMs())});
   if(!r.ok)throw Object.assign(new Error(r.status===401||r.status===403?"Monid rejected the key.":r.status===429?"Monid’s quota has been reached.":r.status===404?"No public results were available.":"Monid returned HTTP "+r.status+"."),{status:r.status});
   return r.json();
 }
@@ -45,7 +46,7 @@ export function monidInput(layout,values,path){
   if(!Object.keys(input).length)throw Error("Monid did not return a usable input schema for "+path+".");
   return input;
 }
-async function endpoint(network,action,token){
+export async function endpoint(network,action,token){
   const tool={provider:"sft",endpoint:"/free/"+network+"/"+action};
   const spec=await monid("inspect",tool,token);
   return async values=>{
@@ -55,7 +56,7 @@ async function endpoint(network,action,token){
     return run.output;
   };
 }
-function discussions(network,data){
+export function discussions(network,data){
   const posts=new Map();
   for(const item of objects(data)){
     if(typeof item.title!=="string"||!item.id)continue;
@@ -101,7 +102,7 @@ const general=/\b(?:AirPods(?: Pro| Max)?(?: \d+)?|(?:Sony )?WH-?1000XM\d|(?:Bos
 const positive=/\b(recommend|love|excellent|best|great|better|solid|worth|reliable|happy|buy|smooth|good|lasts|prefer|amazing|top notch|go for)\b/i;
 const negative=/\b(avoid|regret|disappoint\w*|overheat\w*|unreliable|terrible|poor|bad|worse|lags?|drains?|issues?|hate|not worth|never (?:buy|recommend)|would not recommend|do not (?:buy|recommend)|wouldn.t recommend|don.t (?:buy|recommend)|not (?:good|great))\b/i;
 const traits=[["battery life",/battery|charge|screen.on time/i],["camera quality",/camera|photo|video quality/i],["performance",/performance|gaming|smooth|lag|fast/i],["software support",/updates?|software|bloatware/i],["temperature",/heat|thermal|hot/i],["value",/value|worth|expensive|cheap/i],["comfort",/comfort|fit|lightweight/i]];
-function summarize(question,sources){
+export function summarize(question,sources){
   const budget=question.match(/(?:under|below|within|up to|budget(?: of)?)\s*(?:₹|rs\.?|inr)?\s*([\d,]+(?:\.\d+)?)\s*(k)?/i);
   const cap=budget?money(budget[1],budget[2]):null;
   const isPhone=/phone|mobile|android|handset/i.test(question);
